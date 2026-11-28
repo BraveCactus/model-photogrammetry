@@ -5,6 +5,9 @@ function data = export_animation()
 %     ground_truth/animation.csv        — frame,t,body,4x4 матрица
 %     ground_truth/animation_data.mat   — те же данные для ground truth
 %     ground_truth/rotor_angles_true.csv — углы из датчиков сочленений
+%
+%   Положения тел пересчитываются в СК статора: T_WS = I.
+%   Статор неподвижен, поэтому его СК совпадает с лабораторной.
 
 here = fileparts(mfilename('fullpath'));
 root = fileparts(here);
@@ -22,6 +25,19 @@ out = sim(mdl);
 bodies = {'Stator', 'RightCol', 'LeftCol', 'Rotor'};
 t = out.Rotor_p.Time;
 Nt = numel(t);
+
+% Пересчёт всех тел в СК статора: в первом кадре T_WS = I.
+% Статор неподвижен, поэтому эта СК совпадает с лабораторной.
+statorIdx = find(strcmp(bodies, 'Stator'), 1);
+if isempty(statorIdx)
+    error('В списке тел нет Stator.');
+end
+P_stator = reshape(out.Stator_p.Data, 3, Nt);
+R_stator = reshape(out.Stator_R.Data, 3, 3, Nt);
+T_WS0 = eye(4);
+T_WS0(1:3, 1:3) = R_stator(:, :, 1);
+T_WS0(1:3, 4) = P_stator(:, 1);
+T_WS0_inv = inv(T_WS0);
 
 data = struct();
 data.time = t;
@@ -56,6 +72,7 @@ for k = 1:numel(bodies)
         T = eye(4);
         T(1:3,1:3) = R3(:,:,n);
         T(1:3,4)   = P(:,n);
+        T = T_WS0_inv * T;
         data.T(:,:,n,k) = T;
 
         fprintf(fid, '%d,%.9f,%s', n-1, t(n), body);

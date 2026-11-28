@@ -33,13 +33,14 @@ end
 
 Nt = numel(data.time);
 Nm = markers.count;
+NmGT = sum(strcmp(markers.body, 'Rotor'));
 C = [markers.corner_order.'; ones(1, 4)];   % углы маркера в его СК
 
 summaryFile = fullfile(gtDir, 'summary.txt');
 sfid = fopen(summaryFile, 'w', 'n', 'UTF-8');
 fprintf(sfid, 'Ground truth summary\n');
 fprintf(sfid, 'frames: %d, markers: %d, cameras: %d\n', ...
-    Nt, Nm, numel(cameras));
+    Nt, NmGT, numel(cameras));
 fprintf(sfid, 'camera folders: ground_truth/camX/\n\n');
 
 for ci = 1:numel(cameras)

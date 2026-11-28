@@ -28,7 +28,7 @@ CAMERAS_FULL    = {'cam1'};
 
 PREVIEW_FRAMES  = 60;
 PREVIEW_PERCENT = 50;
-FULL_PERCENT    = 100;
+FULL_PERCENT    = 75;
 FPS             = 30;
 
 addpath(SIM_DIR);
@@ -108,7 +108,24 @@ camRunDir = fullfile(gtRunDir, 'cam1');
 if ~isfolder(camRunDir), mkdir(camRunDir); end
 copyfile(fullfile(GT_DIR, 'cam1', '*'), camRunDir);
 
-copyfile(sceneFile, fullfile(configDir, 'scene.json'));
+% Конфигурация камер для фактического разрешения рендера.
+sceneCfg = jsondecode(fileread(sceneFile));
+scale = percent / 100;
+for ci = 1:numel(sceneCfg.cameras)
+    K = sceneCfg.cameras(ci).K;
+    K(1, 1) = K(1, 1) * scale;
+    K(2, 2) = K(2, 2) * scale;
+    K(1, 3) = K(1, 3) * scale;
+    K(2, 3) = K(2, 3) * scale;
+    sceneCfg.cameras(ci).K = K;
+    sceneCfg.cameras(ci).resolution = ...
+        round(sceneCfg.cameras(ci).resolution * scale);
+end
+sceneCfg.render.resolution_percentage = percent;
+fidCfg = fopen(fullfile(configDir, 'scene.json'), 'w');
+fprintf(fidCfg, '%s', jsonencode(sceneCfg, 'PrettyPrint', true));
+fclose(fidCfg);
+
 copyfile(fullfile(SIM_DIR, 'params_markers.m'), configDir);
 copyfile(fullfile(SIM_DIR, 'params_cameras.m'), configDir);
 copyfile(fullfile(SIM_DIR, 'scene_definition.m'), configDir);
@@ -132,8 +149,7 @@ for k = 1:numel(cameras)
     fprintf('Видео: %s\n', videoFile);
 end
 
-scene = jsondecode(fileread(sceneFile));
-camIdx = find(strcmp({scene.cameras.name}, 'cam1'), 1);
+camIdx = find(strcmp({sceneCfg.cameras.name}, 'cam1'), 1);
 runInfo = struct();
 runInfo.run_id = run_id;
 runInfo.created_at = datestr(now, 30);
@@ -143,9 +159,9 @@ runInfo.percent = percent;
 runInfo.model = 'opu_export';
 runInfo.cameras = cameras;
 runInfo.frames = lastFrame + 1;
-runInfo.fps = scene.render.fps;
-runInfo.resolution = scene.cameras(camIdx).resolution;
-runInfo.marker_count = numel(scene.markers);
+runInfo.fps = sceneCfg.render.fps;
+runInfo.resolution = sceneCfg.cameras(camIdx).resolution;
+runInfo.marker_count = numel(sceneCfg.markers);
 runInfo.lighting = 'lighting.json';
 
 fid = fopen(fullfile(runDir, 'run.json'), 'w');
