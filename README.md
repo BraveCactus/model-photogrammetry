@@ -1,60 +1,52 @@
 # model-photogrammetry
 
-Проект для модели двухосевого ОПУ.
+Модель двухкоординатного ОПУ: Simulink/Simscape → Blender → синтетические
+кадры, видео и ground truth.
 
 ## Запуск
 
 ```matlab
-cd('D:\My\Projects\diplom\photogram\model\photo_opu')
-run_render('preview')   % 60 кадров, cam1, 50 %, быстро
-run_render('full')      % все 301 кадр, cam1..cam3, 100 %
+cd('D:\My\Projects\diplom\photogram\model-photogrammetry')
+run_render('preview')   % 60 кадров, cam1, 50 %
+run_render('full')      % 301 кадр, cam1, 75 %
 ```
 
-`run_render` последовательно выполняет:
+`run_render` выполняет экспорт, собирает сцену Blender, запекает анимацию,
+рендерит PNG и собирает MP4. Blender: `D:\Programs\blender\blender.exe`
+(5.2.2).
 
-1. экспорт `scene.json`, `animation.csv`, `ground_truth`;
-2. сборку сцены Blender;
-3. создание анимации;
-4. рендер PNG;
-5. сборку MP4 через MATLAB `VideoWriter`.
+Только экспорт без рендера (из корня проекта):
 
-Результаты: `output/frames/<run_id>/camX/` и `output/videos/<run_id>/camX.mp4`.
+```matlab
+addpath('sim2blender')
+export_all()
+```
 
-## Модель
+## Результаты
 
-Четыре тела Simscape:
+`../output/runs/<run_id>/`:
 
-| Тело | Геометрия | Начальное положение |
-|---|---|---|
-| `Stator` | цилиндр Ø320 × 100 мм | центр `[0, 0, 0.05]` |
-| `RightCol` | плита 160 × 30 × 300 мм | центр `[0, +0.16, 0.25]` |
-| `LeftCol` | плита 160 × 30 × 300 мм | центр `[0, -0.16, 0.25]` |
-| `Rotor` | площадка 340 × 400 × 50 мм | центр `[0, 0, 0.48]` |
+```text
+run.json
+config/          # scene.json с K и разрешением под percent
+ground_truth/    # animation.csv, animation_data.mat, rotor_angles_true.csv, cam1/*
+frames/cam1/     # frame_0000.png ...
+videos/cam1.mp4
+blender/         # opu_scene.blend, opu_scene_animated.blend
+textures/
+```
 
-## Маркеры
+`run_render` не запускает детекцию и сравнение. Детекция ArUco, PnP и
+сравнение — в `../algo-photogrammetry`.
 
-6 маркеров ArUco `DICT_4X4_50`, сторона 30 мм, белая рамка 20 %:
+## Текущая конфигурация
 
-| ID | Где | Нормаль |
-|---|---|---|
-| 0 | верхняя площадка, `[-0.085, -0.09, +0.0252]` | `+Z` |
-| 1 | верхняя площадка, `[+0.085, -0.09, +0.0252]` | `+Z` |
-| 2 | верхняя площадка, `[+0.085, +0.09, +0.0252]` | `+Z` |
-| 3 | верхняя площадка, `[-0.085, +0.09, +0.0252]` | `+Z` |
-| 4 | торец `+Y`, `[0, +0.2002, 0]` | `+Y` |
-| 5 | торец `-Y`, `[0, -0.2002, 0]` | `-Y` |
-
-Маркеры заданы в системе координат тела `Rotor` в `params_markers.m`.
-Текстуры: `sim2blender/textures/aruco_00.png … aruco_05.png`.
-
-## Камеры
-
-Три камеры, 2448 × 2048, пиксель 3.45 мкм, фокус 16 мм:
-
-| Камера | Позиция, м |
-|---|---|
-| `cam1` | `[1.35, -1.15, 1.40]` |
-| `cam2` | `[1.35, 0.00, 1.45]` |
-| `cam3` | `[1.35, +1.15, 1.40]` |
-
-Все камеры направлены в точку `[0, 0, 0.30]`.
+- Модель: `opu_export.slx`, 10 с, 30 fps, 301 кадр.
+- Движение: `phi(t) = theta(t) = 30° · sin(t)`.
+- Маркеры: 12 ArUco `DICT_4X4_50`, полезная площадь 30 мм, рамка 20 %.
+  11 на роторе + 1 опорный (`id=5`) на статоре.
+  Верхние: `0, 6, 7, 8, 9, 10, 11`; боковые: `1–4`; опорный: `5`.
+- Камеры: `cam1…cam3`, `2448×2048`, фокус 16 мм, пиксель 3.45 мкм.
+  По умолчанию рендерится только `cam1`.
+- `sim2blender/scene.json` — сгенерированный снимок сцены; источники истины —
+  `sim2blender/params_markers.m` и `params_cameras.m`.
