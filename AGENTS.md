@@ -553,6 +553,10 @@ ground_truth/summary.txt
 Blender-системе камеры (`Z_C < 0` перед камерой); `world_corners.csv` — 3D в
 лабораторной системе.
 
+`export_ground_truth.m` считает проекции по полной `K` (`2448×2048`).
+`run_render` масштабирует копию `ground_truth/cam1/projections.csv` под
+`percent`; исходные файлы в `sim2blender/ground_truth` остаются полными.
+
 Все маркеры помечаются `visible = 1`; перекрытия не моделируются. Это не
 значит, что маркер реально виден в кадре.
 
@@ -834,6 +838,8 @@ render.resolution_percentage = percent
 7. В логе Blender есть `SCENE_OK`, `BAKED`, `RENDER_BAKED_OK`.
 8. `config/scene.json` содержит `K`, масштабированную под `percent`, и
    `render.resolution_percentage = percent`.
+9. `ground_truth/cam1/projections.csv` в прогоне соответствует разрешению
+   `run.json.resolution`.
 
 `run.json.status = "completed"` сам по себе не гарантирует успех: `run_render`
 не проверяет код возврата `system(cmd)`, а `encode_video` требует лишь

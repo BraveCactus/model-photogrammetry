@@ -43,17 +43,16 @@ def linearize(obj):
     if not ad or not ad.action:
         return
     action = ad.action
-    fcurves = []
     try:
         fcurves = list(action.fcurves)
-    except Exception:
-        try:
-            for layer in action.layers:
-                for strip in layer.strips:
-                    for bag in strip.channelbags:
-                        fcurves.extend(bag.fcurves)
-        except Exception:
-            pass
+    except AttributeError:
+        fcurves = []
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    fcurves.extend(bag.fcurves)
+    if not fcurves:
+        raise RuntimeError(f"F-curves not found for {obj.name}")
     for fc in fcurves:
         for kp in fc.keyframe_points:
             kp.interpolation = "LINEAR"

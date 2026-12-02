@@ -70,6 +70,9 @@ def main():
     scene.render.film_transparent = False
     scene.view_settings.view_transform = "Standard"
 
+    for cam in cameras:
+        os.makedirs(os.path.join(out_dir, cam.name), exist_ok=True)
+
     for frame in frames_to_render:
         if frame not in data:
             raise KeyError(f"Frame {frame} not in animation")
@@ -86,7 +89,6 @@ def main():
             scene.render.resolution_x = int(cam.get("res_x", 2448))
             scene.render.resolution_y = int(cam.get("res_y", 2048))
             cam_dir = os.path.join(out_dir, cam.name)
-            os.makedirs(cam_dir, exist_ok=True)
             out_file = os.path.join(cam_dir, f"frame_{frame:04d}.png")
             scene.render.filepath = out_file
             bpy.ops.render.render(write_still=True)

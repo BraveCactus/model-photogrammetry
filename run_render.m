@@ -111,6 +111,26 @@ copyfile(fullfile(GT_DIR, 'cam1', '*'), camRunDir);
 % Конфигурация камер для фактического разрешения рендера.
 sceneCfg = jsondecode(fileread(sceneFile));
 scale = percent / 100;
+
+% 4.3. Привести GT-проекции к разрешению прогона.
+if scale ~= 1
+    projFile = fullfile(camRunDir, 'projections.csv');
+    if ~isfile(projFile)
+        error('Не найден файл GT-проекций: %s', projFile);
+    end
+    lines = readlines(projFile);
+    for li = 2:numel(lines)
+        if strlength(strtrim(lines(li))) == 0
+            continue;
+        end
+        parts = split(lines(li), ',');
+        values = str2double(parts(6:13)) * scale;
+        parts(6:13) = compose('%.6f', values);
+        lines(li) = join(parts, ',');
+    end
+    writelines(lines, projFile);
+end
+
 for ci = 1:numel(sceneCfg.cameras)
     K = sceneCfg.cameras(ci).K;
     K(1, 1) = K(1, 1) * scale;

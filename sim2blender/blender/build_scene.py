@@ -170,10 +170,7 @@ def setup_render(scene):
     scene.render.resolution_percentage = 100
     scene.render.fps = 30
     scene.view_settings.view_transform = "Standard"
-    try:
-        scene.eevee.taa_render_samples = 32
-    except Exception:
-        pass
+    scene.eevee.taa_render_samples = 32
 
 
 def main():

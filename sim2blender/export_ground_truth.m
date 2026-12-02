@@ -35,6 +35,7 @@ Nt = numel(data.time);
 Nm = markers.count;
 NmGT = sum(strcmp(markers.body, 'Rotor'));
 C = [markers.corner_order.'; ones(1, 4)];   % углы маркера в его СК
+visible = 1;                                % пока считаем все маркеры видимыми
 
 summaryFile = fullfile(gtDir, 'summary.txt');
 sfid = fopen(summaryFile, 'w', 'n', 'UTF-8');
@@ -88,9 +89,6 @@ for ci = 1:numel(cameras)
             depth = -X_C(3,:);
             u = K(1,1) * X_C(1,:) ./ depth + K(1,3);
             v = -K(2,2) * X_C(2,:) ./ depth + K(2,3);
-
-            % Пока считаем все маркеры видимыми.
-            visible = 1;
 
             % 2D-проекции углов.
             fprintf(fidProj, '%d,%.9f,%s,%d,%d', ...

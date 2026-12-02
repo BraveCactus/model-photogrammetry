@@ -51,6 +51,9 @@ def main():
     if not cameras:
         raise RuntimeError("No cameras")
 
+    for cam in cameras:
+        os.makedirs(os.path.join(out_dir, cam.name), exist_ok=True)
+
     for frame in range(start, end + 1, step):
         scene.frame_set(frame)
         bpy.context.view_layer.update()
@@ -59,7 +62,6 @@ def main():
             scene.render.resolution_x = int(cam.get("res_x", 2448))
             scene.render.resolution_y = int(cam.get("res_y", 2048))
             cam_dir = os.path.join(out_dir, cam.name)
-            os.makedirs(cam_dir, exist_ok=True)
             path = os.path.join(cam_dir, f"frame_{frame:04d}.png")
             scene.render.filepath = path
             bpy.ops.render.render(write_still=True)

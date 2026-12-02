@@ -28,10 +28,6 @@ Nt = numel(t);
 
 % Пересчёт всех тел в СК статора: в первом кадре T_WS = I.
 % Статор неподвижен, поэтому эта СК совпадает с лабораторной.
-statorIdx = find(strcmp(bodies, 'Stator'), 1);
-if isempty(statorIdx)
-    error('В списке тел нет Stator.');
-end
 P_stator = reshape(out.Stator_p.Data, 3, Nt);
 R_stator = reshape(out.Stator_R.Data, 3, 3, Nt);
 T_WS0 = eye(4);
