@@ -9,18 +9,26 @@
 
 ## Назначение
 
-`model-photogrammetry` — модель двухкоординатного ОПУ и генератор синтетических
-данных:
+`model-photogrammetry` — генератор синтетических данных для задачи определения
+углов ротора двухкоординатного ОПУ:
 
 ```text
-Simulink/Simscape
-    ├── animation.csv / animation_data.mat
+opu_export.slx
+    │  phi(t), theta(t)
     ├── rotor_angles_true.csv
-    └── scene.json
-            │
-            ▼
-        Blender ──► PNG-кадры ──► MP4
+    │
+reference_model/improved_model.blend
+    │  геометрия ОПУ
+    ├── build_scene.py  ──► сцена с маркерами и камерами
+    ├── make_animation.py ─► анимация по phi/theta
+    └── export_ground_truth.m ─► проекции маркеров
+
+Blender ──► PNG-кадры ──► MP4
 ```
+
+Simscape формирует закон движения и эталонные углы. Визуальная геометрия,
+маркеры и ground truth строятся по `improved_model.blend`. Старого
+упрощённого визуального варианта модели в проекте нет.
 
 На выходе получается самодостаточный прогон в `../output/runs/<run_id>/`,
 который затем обрабатывает `../algo-photogrammetry` (ArUco + PnP + сравнение).
@@ -29,12 +37,14 @@ Simulink/Simscape
 
 | Параметр | Значение |
 |---|---|
-| Основная модель | `opu_export.slx` |
+| Кинематическая модель | `opu_export.slx` |
+| Визуальная модель | `reference_model/improved_model.blend` + STL в `sim2blender/meshes/` |
 | Длительность | `StopTime = 10 с` |
 | Решатель | `ode23t`, variable-step, `MaxStep = 0.01 с` |
 | Частота кадров | `30 fps`, 301 кадр (0…300) |
 | Закон движения | `phi(t) = theta(t) = 30° · sin(t)` |
-| Маркеры | 12 всего: 11 роторных + 1 опорный статорный `id=5` |
+| Тел в `animation.csv` | 10: `table`, `stator`, `rotor_azimuth`, `foundation`, `left_col`, `right_col`, `rotor_elevation`, `left_col_upper`, `right_col_upper`, `platform` |
+| Маркеры | 12 всего: 11 на `platform` + 1 опорный `id=5` на `stator` |
 | Словарь | `DICT_4X4_50` |
 | Размер маркера | полезная площадь `0.03 м`, белая рамка `20 %` |
 | Камеры | `cam1…cam3`, `2448×2048`, `fx=fy≈4637.68`, дисторсия нулевая |
@@ -48,12 +58,13 @@ Simulink/Simscape
 
 Источники истины по убыванию приоритета:
 
-1. `sim2blender/params_markers.m` — маркеры;
-2. `sim2blender/params_cameras.m` — камеры;
-3. `run_render.m` — режимы, проценты, FPS, путь Blender;
-4. `sim2blender/export_*.m` — фактическая логика экспорта;
-5. `sim2blender/scene.json` и `config/scene.json` прогона — снимок сцены;
-6. `README.md`, `../AGENTS.md`, отчёты — вторичны и могут отставать.
+1. `reference_model/improved_model.blend` — геометрия и иерархия;
+2. `sim2blender/params_markers.m` — маркеры;
+3. `sim2blender/params_cameras.m` — камеры;
+4. `run_render.m` — режимы, проценты, FPS, путь Blender;
+5. `sim2blender/export_*.m` — фактическая логика экспорта;
+6. `sim2blender/scene.json` и `config/scene.json` прогона — снимок сцены;
+7. `README.md`, `../AGENTS.md`, отчёты — вторичны и могут отставать.
 
 ## Стек и окружение
 
@@ -67,34 +78,38 @@ Simulink/Simscape
 | Тесты / CI | отсутствуют |
 
 Blender-скрипты запускаются через `blender --background --python ...` и не
-требуют установки пакетов в системный Python. `requirements.txt` перечисляет
-пакеты для внешнего Python, но в самом пайплайне рендера не используется.
+требуют установки пакетов в системный Python.
 
 ## Структура
 
 ```text
 model-photogrammetry/
-    opu_export.slx                  # основная кинематическая модель
-    opu_export_errors.slx           # вспомогательная WIP-модель, не в основном пайплайне
+    opu_export.slx                  # полная кинематика improved-модели
+    opu_export_errors.slx           # вспомогательная WIP-модель, не в пайплайне
     opu_export_errors_commands.mat  # Scenario для неё
     run_render.m                    # полный цикл: экспорт → Blender → MP4 → run.json
+    reference_model/
+        improved_model.blend        # целевая геометрия ОПУ
+        improved_model.md           # описание геометрии и иерархии
+    opu_coordinate_systems.blend    # анимированная копия ОПУ со всеми СК
     sim2blender/
         export_all.m                # export_scene + export_animation + export_ground_truth
         export_scene.m              # scene.json из params_*.m
         export_animation.m          # sim(opu_export) → animation.csv/.mat + rotor_angles_true.csv
         export_ground_truth.m       # проекции и 3D-углы маркеров по камерам
-        export_rotor_angles.m       # резервный матричный расчёт углов, не вызывается
+        improved_bodies_pose.m      # контрольный аналитический расчёт поз
         params_markers.m            # источник истины по маркерам
         params_cameras.m            # источник истины по камерам
-        scene_definition.m          # тела, материалы, сборка scene.json
+        scene_definition.m          # сборка scene.json (маркеры, камеры)
         scene.json                  # сгенерированный снимок сцены (tracked)
         lighting.json               # источники света и world
         blender/
-            build_scene.py          # создаёт opu_scene.blend
-            make_animation.py       # запекает animation.csv в opu_scene_animated.blend
+            build_scene.py          # шаблон + маркеры + камеры + свет
+            make_animation.py       # запекает rotor_angles_true.csv в анимацию
             render_baked.py         # рендерит PNG из анимированного .blend
-            render_scene.py         # legacy/debug: применяет матрицы без запекания
+            export_meshes.py        # STL-меши для File Solid из improved_model.blend
         textures/aruco_00.png … aruco_11.png
+        meshes/                     # точные STL-меши для File Solid
         ground_truth/               # генерируется, в .gitignore
         blends/                     # генерируется, в .gitignore
     output/                         # старые артефакты, не текущий output
@@ -136,10 +151,10 @@ export_all()
 ## Пайплайн `run_render`
 
 ```text
+params_markers.m / params_cameras.m
+    └─ export_scene.m ──► sim2blender/scene.json
+
 opu_export.slx
-    │
-    ├─ export_scene.m
-    │      └─ sim2blender/scene.json
     │
     ├─ export_animation.m
     │      ├─ ground_truth/animation.csv
@@ -150,7 +165,10 @@ opu_export.slx
            └─ ground_truth/camX/{projections,camera_corners,world_corners}.csv
                     │
                     ▼
-            build_scene.py ──► blends/opu_scene.blend
+reference_model/improved_model.blend
+                    │
+                    ▼
+            build_scene.py ──► blends/opu_improved_scene.blend
                     │
                     ▼
             make_animation.py ──► blends/opu_scene_animated.blend
@@ -172,78 +190,218 @@ opu_export.slx
 `run_render` не запускает детекцию и сравнение. После прогона нужно отдельно
 запускать `../algo-photogrammetry/main.ipynb` с нужным `RUN_ID`.
 
-## Модель Simscape
+## Модель improved
 
-Файл: `opu_export.slx`.
-
-Основные тела:
-
-| Тело | Геометрия | Положение в экспорте, м |
-|---|---|---|
-| `Stator` | цилиндр, радиус `0.16`, длина `0.10` | `[0, 0, 0]` |
-| `RightCol` | `0.16 × 0.03 × 0.30` | `[0, +0.16, 0.20]` |
-| `LeftCol` | `0.16 × 0.03 × 0.30` | `[0, -0.16, 0.20]` |
-| `Rotor` | `0.34 × 0.40 × 0.05` | `[0, 0, 0.43]` |
-
-`RightCol` и `LeftCol` — часть азимутальной сборки: они прикреплены к выходу
-`JointAz` и вращаются вместе с `phi`. В таблице указаны их начальные
-положения при `phi = 0`. `Stator` неподвижен; `Rotor` вращается по обоим
-шарнирам.
-
-Имена тел — контракт для `export_animation.m`, `scene_definition.m`,
-`params_markers.m`, `build_scene.py` и ground truth. Не переименовывать
-`Stator`/`RightCol`/`LeftCol`/`Rotor` без синхронной правки всех мест.
-
-Кинематическая цепь от статора к ротору:
+Геометрия и иерархия описаны в `reference_model/improved_model.md`.
+Кратко:
 
 ```text
-Stator frame
-    → RT_JointBase          (поворот I, смещение 0)
-    → RT_AzNom              (смещение +0.10 по Z)
-    → JointAz               (Rz(phi), InputMotion)
-    → RT_ElNom              (Rx(90°), смещение +0.28 по Z)
-    → JointEl               (Rz(theta), InputMotion)
-    → RT_Payload            (Rx(-90°))
-    → " RT_RotorGeom"       (смещение +0.10 по Z)
-    → Rotor
+table                         (fixed)
+stator                        (fixed)
+rotor_azimuth                 (Z, азимут)
+├── foundation
+├── left_col
+├── right_col
+└── rotor_elevation           (Y, угол места)
+    ├── left_col_upper
+    ├── right_col_upper
+    └── platform
 ```
 
-Важно: блок `RT_RotorGeom` в модели называется с **ведущим пробелом** —
-`' RT_RotorGeom'`. При программном поиске использовать точное имя
-`'opu_export/ RT_RotorGeom'`, иначе `find_system`/`get_param` не найдут блок.
+Основные размеры:
 
-`RT_StatorGeom` имеет смещение `[0, 0, 0.05]` и задаёт положение статора
-относительно `World Frame`. Поэтому «сырые» координаты Simscape и
-экспортированные координаты различаются на `0.05 м`:
+| Объект | Размер, м | Положение / уровни, м |
+|---|---|---|
+| `table` | `4.00 × 4.00` | плоскость `z = 0` |
+| `stator` | `0.24 × 0.24 × 0.15` | `z = 0.00 … 0.15` |
+| `rotor_azimuth` | `Ø0.12 × 0.02` | `z = 0.15 … 0.17` |
+| `foundation` | `0.16 × 0.35 × 0.02` | `z = 0.17 … 0.19` |
+| `left_col` / `right_col` | `0.16 × 0.02 × 0.28` | `z = 0.19 … 0.47`, `y = ∓0.165` |
+| `left_col_upper` / `right_col_upper` | `0.16 × 0.02 × 0.20` | `z = 0.34 … 0.54` |
+| `platform` | `0.28 × 0.48 × 0.05` | `z = 0.54 … 0.59` |
+| `rotor_elevation` | `Ø0.08 × 0.02` | ось `Y`, центр `[0, -0.205, 0.405]` |
 
-- в сырых координатах ротор при нулевых углах стоит примерно на `z = 0.48`;
-- после пересчёта в систему статора — на `z = 0.43`.
+Начала координат тел находятся в геометрических центрах bounding box:
 
-Не смешивать эти две системы.
+```text
+stator           [0, 0, 0.075]
+rotor_azimuth    [0, 0, 0.16]
+rotor_elevation  [0, -0.205, 0.405]
+platform         [0, 0, 0.565]
+```
 
-Параметры модели:
+Функциональные кадры `CS_Stator` (`z = 0.15`) и `CS_RotorElevation`
+(`z = 0.405`) — Blender-кадры визуализации; в Simscape-модели отдельных
+блоков `CS_*` нет.
 
-- `Mechanism Configuration`: `UniformGravity = None` — гравитация отключена;
-- `JointAz`, `JointEl`: revolute, `MotionActuationMode = InputMotion`,
-  `SensePosition = on`;
-- `Sine Wave`, `Sine Wave1`: амплитуда `0.5236 рад` (30°), частота `1 рад/с`,
-  фаза 0, смещение 0;
+`platform` утолщена до `0.05 м`, чтобы боковые маркеры `30 мм` с рамкой
+помещались на боковую грань. Верхняя сборка (`rotor_elevation`, верхние
+секции и `platform`) опущена на `0.03 м` относительно исходного эскиза.
+Платформа при `theta = ±30°` не пересекается с нижними колоннами.
+
+Движение:
+
+```text
+rotor_azimuth.rotation_euler[2]   = phi
+rotor_elevation.rotation_euler[1] = -theta
+```
+
+Знак `-theta` сохраняет соглашение восстановления углов:
+
+```text
+R_SR = Rz(phi) · Ry(-theta)
+```
+
+Позы центров тел в мировой СК считает `improved_bodies_pose.m`:
+
+```text
+T_W_az     = [Rz(phi), (0, 0, 0.16)]
+T_az_el    = [Ry(-theta), (0, -0.205, 0.245)]
+T_W_elev   = T_W_az · T_az_el          // Blender payload frame
+
+T_W_rotor_azimuth            = T_W_az
+T_W_rotor_elevation_blender  = T_W_elev
+T_W_rotor_elevation_sim      = T_W_elev · Rx(90°)  // body frame в Simscape
+T_W_platform                 = T_W_elev · [I, (0, 0.205, 0.16)]
+T_W_upper_left               = T_W_elev · [I, (0, 0.02, 0.035)]
+T_W_upper_right              = T_W_elev · [I, (0, 0.39, 0.035)]
+```
+
+`improved_bodies_pose.m` возвращает Blender-frame `T_W_elev`; в
+`animation_data.mat` для `rotor_elevation` пишется Simscape body frame
+`T_W_elev_sim`. Позы `platform` и верхних колонн в обоих случаях совпадают.
+
+Основной источник поз — `opu_export.slx` и его `Transform Sensor` блоки.
+`improved_bodies_pose.m` оставлен как контрольный аналитический расчёт для
+сверки; в `export_animation.m` и `export_ground_truth.m` он не используется.
+При изменении иерархии или локальных смещений обновлять `.blend`,
+Simscape-модель и `improved_bodies_pose.m` синхронно; для
+`rotor_elevation` явно фиксировать, какой frame возвращает функция
+(Blender payload `T_W_elev` или Simscape body `T_W_elev_sim`).
+
+### Порядок тел
+
+`data.bodies` и `animation.csv` используют порядок:
+
+```text
+table, stator, rotor_azimuth, foundation, left_col, right_col,
+rotor_elevation, left_col_upper, right_col_upper, platform
+```
+
+`data.T` имеет размер `4×4×301×10`. Строки CSV идут body-major: сначала все
+301 кадр `table`, затем `stator` и т.д.
+
+## Модель Simscape
+
+Файл: `opu_export.slx`. Модель содержит полную кинематику improved-модели:
+стол, статор, азимутальный ротор, нижнюю сборку, ротор угла места, верхние
+секции и платформу.
+
+Иерархия:
+
+```text
+World Frame
+└── table (Rigid Transform, без solid)
+    └── RT_Table_Stator (T_WS, 0.075)
+        └── stator (центр, z = 0.075)
+            └── RT_Stator_AzimuthBase (T_SA, 0.085)
+                └── Joint_Azimuth (Z, z = 0.16)
+                    └── rotor_azimuth (центр, z = 0.16)
+                        ├── RT_Azimuth_Foundation (T_FA, 0.02) → foundation
+                        ├── RT_Azimuth_LeftCol (T_LCA) → left_col
+                        ├── RT_Azimuth_RightCol (T_RCA) → right_col
+                        └── RT_Azimuth_ElevationBase (T_EA, Rx(90°))
+                            └── Joint_Elevation (Z, [0, -0.205, 0.405])
+                                └── rotor_elevation (центр, [0, -0.205, 0.405])
+                                    ├── RT_Elevation_LeftColUpper (T_LCUE, Rx(-90°)) → left_col_upper
+                                    ├── RT_Elevation_RightColUpper (T_LRUE, Rx(-90°)) → right_col_upper
+                                    └── RT_Elevation_Platform (T_PE, Rx(-90°)) → platform
+```
+
+Для роторов центры тел и начала шарниров совпадают. `CS_Stator` (`z = 0.15`),
+`CS_RotorAzimuth` и `CS_RotorElevation` — Blender-кадры визуализации;
+в Simscape-модели отдельных блоков `CS_*` нет.
+
+`stator`, `left_col_upper` и `right_col_upper` — `File Solid` с точными
+STL-мешами; остальные тела — `Brick Solid`/`Cylindrical Solid` с теми же
+размерами. Имена блоков совпадают с именами объектов Blender.
+`table` в Blender — плоскость, поэтому в Simscape это именованный кадр без
+объёма; все тела ОПУ крепятся к нему через статор.
+
+### Обозначения T_AB и шарниры
+
+`T_AB` — переход из `B` в `A`. У `Rigid Transform` база = `A`,
+follower = `B`, параметры = поза `B` в `A`. Поэтому имя блока
+`RT_<A>_<B>` и `T_AB` имеют обратный порядок букв: например,
+`RT_Table_Stator (T_WS)` — база W, follower S, `T_WS = S → W`.
+
+На шарнирах одна и та же буква используется для базы и для body:
+
+- `T_SA` — `A` = база азимутального шарнира; `T_FA` — `A` = body.
+  Между ними вставляется `Rz(phi)`.
+- `T_EA` — `E` = база шарнира угла места; `T_LCUE` — `E` = body
+  (`rotor_elevation`). Между ними вставляется `Rz(theta)`.
+
+Поэтому цепочка:
+
+```text
+T_WA  = T_WS · T_SA · Rz(phi)
+T_WF  = T_WA · T_FA
+T_WLC = T_WA · T_LCA
+T_WRC = T_WA · T_RCA
+T_WE  = T_WA · T_EA · Rz(theta)
+T_WLCU = T_WE · T_LCUE
+T_WRCU = T_WE · T_LRUE
+T_WP   = T_WE · T_PE
+```
+
+Выходы:
+
+```text
+angle_true  — phi(t)
+theta_true  — theta(t)
+<body>_p, <body>_R — позы тел из Transform Sensor
+```
+
+Все `Transform Sensor`, `PS-Simulink Converter` и `To Workspace` для поз
+объединены в подсистему `Pose_Measurements` с 10 физическими портами:
+`World` и 9 тел. На верхнем уровне остаются только кинематическая цепь,
+подсистема измерений и сигналы шарниров. Внутри подсистемы — по одной
+строке на тело.
+
+`Transform Sensor` блоки измеряют позы центров тел относительно
+`World Frame`; `export_animation.m` сохраняет их в мировой СК.
+
+Ось угла места: `RT_Azimuth_ElevationBase (T_EA, Rx(90°)) →
+Joint_Elevation (Z) → rotor_elevation` (body = follower). Дочерние
+`RT_Elevation_LeftColUpper (T_LCUE)`, `RT_Elevation_RightColUpper
+(T_LRUE)` и `RT_Elevation_Platform (T_PE)` имеют `Rx(-90°)`.
+Между `T_EA` и `T_LCUE` (а также `T_LRUE`/`T_PE`) вставляется `Rz(theta)`.
+Примитив `rotor_elevation` имеет ось локальной Z; в нулевом положении
+(body frame `Rx(90°)`) она совпадает с мировой Y, как у Blender-объекта.
+
+Закон движения:
+
+```text
+phi(t)   = 30° · sin(t)
+theta(t) = 30° · sin(t)
+```
+
+Параметры:
+
+- `StopTime = 10 с`;
+- `ode23t`, `MaxStep = 0.01 с`;
+- `Sine Wave`: амплитуда `0.5236 рад`, частота `1 рад/с`, фаза 0, смещение 0;
 - `AngleJointAz` → `angle_true`, `AngleJointEl` → `theta_true`,
   `SampleTime = 0.01`;
-- `TW_<Body>_p` / `TW_<Body>_R` → `out.<Body>_p` / `out.<Body>_R`,
-  `SampleTime = 1/30`.
+- `SampleTime` блоков экспорта углов — `0.01 с`;
+- кадры — `30 fps`, 301 кадр.
 
-При `t = 10 с` текущий закон даёт `30° · sin(10) ≈ -16.27°`, а не `±30°`:
-амплитуда 30° достигается в `t = π/2`, но за 10 с проходит примерно 1.59
-периода.
+При `t = 10 с` закон даёт `30° · sin(10) ≈ -16.27°`, а не `±30°`:
+амплитуда достигается в `t = π/2`.
 
-`opu_export_errors.slx` — вспомогательная/экспериментальная модель: в ней есть
-`RT_AzOffset`, `RT_ElOffset`, `Bias_Az`, `Bias_El`, `AngleEncoderAz/El` и
-`Command_scenario`, читающий `Scenario` из `opu_export_errors_commands.mat`
-(`Azimuth 0…360°`, `Elevation -20…20°`, 10 с, 501 отсчёт). В текущем виде у
-`RT_AzOffset`/`RT_ElOffset` стоит `RotationMethod = None`, поэтому заданные
-углы `0.08°`/`90.06°` не применяются — активны только смещения. Это WIP, не
-часть основного пайплайна; не смешивать её результаты с `opu_export`.
+`opu_export_errors.slx` — вспомогательная/экспериментальная модель, не часть
+основного пайплайна.
 
 ## Системы координат и кинематика
 
@@ -253,7 +411,7 @@ Stator frame
 |---|---|
 | `W` | лабораторная/мировая |
 | `S` | статор |
-| `R` | ротор |
+| `R` | ротор (платформа) |
 | `M` | маркер |
 | `C` | камера |
 | `(u, v)` | пиксели изображения |
@@ -261,31 +419,33 @@ Stator frame
 В экспортированных данных:
 
 ```text
-T_WS = I
+T_WS = Trans(0, 0, 0.075)
 ```
 
-То есть система статора совпадает с лабораторной. Это достигается не
-начальными координатами модели, а пересчётом в `export_animation.m`:
+Это поза **центра тела статора**. Функциональный кадр `CS_Stator` находится
+выше:
 
-```matlab
-T_WS0 = [R_stator(:,:,1), P_stator(:,1); 0 0 0 1];
-T = inv(T_WS0) * T_raw;
+```text
+T_W_CS_Stator = Trans(0, 0, 0.15)
 ```
 
-`T_WS = I` точно выполняется потому, что статор неподвижен. Если статор
-начнёт двигаться, этот пересчёт даст `T_WS = I` только в первом кадре, а
-дальше нужно будет пересчитывать позы иначе.
+`export_animation.m` сохраняет позы тел сразу в мировой СК, без пересчёта
+в систему статора.
 
 Связь ротора и статора:
 
 ```text
-R_SR(phi, theta) = Rz(phi) · Rx(90°) · Rz(theta) · Rx(-90°)
+R_SR(phi, theta) = Rz(phi) · Ry(-theta)
 
 T_SR = [ R_SR  p_SR ]
        [  0     1  ]
 
-p_SR = [0, 0, 0.43]^T
+p_SR(0, 0) = [0, 0, 0.565]^T
 ```
+
+При ненулевых углах начало платформы движется по иерархии
+`rotor_azimuth → rotor_elevation → platform`; для ground truth используется
+`T_W_platform`, а не постоянный `p_SR`.
 
 Восстановление углов (MATLAB, индексация с 1):
 
@@ -301,9 +461,9 @@ phi   = atan2(-R_SR[0, 1], R_SR[1, 1])
 theta = atan2( R_SR[2, 0], R_SR[2, 2])
 ```
 
-Эти формулы проверены по `animation_data.mat`. Не менять их без сверки:
-`../algo-photogrammetry` использует то же соглашение, и сравнение с ground
-truth потеряет смысл.
+Эти формулы проверены по `animation_data.mat` и позе `platform` в Blender.
+Не менять их без сверки: `../algo-photogrammetry` использует то же
+соглашение, и сравнение с ground truth потеряет смысл.
 
 ### Камера Blender и OpenCV
 
@@ -338,18 +498,18 @@ plane_size = 0.042 м     (с белой рамкой)
 
 | ID | Тело | Позиция в системе тела, м | Нормаль |
 |---|---|---|---|
-| 0 | Rotor | `[-0.12, -0.14, +0.0252]` | `+Z` |
-| 1 | Rotor | `[+0.1702, 0, 0]` | `+X` |
-| 2 | Rotor | `[-0.1702, 0, 0]` | `-X` |
-| 3 | Rotor | `[0, +0.2002, 0]` | `+Y` |
-| 4 | Rotor | `[0, -0.2002, 0]` | `-Y` |
-| 5 | Stator | `[+0.1602, 0, 0]` | `+X` |
-| 6 | Rotor | `[+0.12, -0.14, +0.0252]` | `+Z` |
-| 7 | Rotor | `[-0.12, +0.14, +0.0252]` | `+Z` |
-| 8 | Rotor | `[+0.12, +0.14, +0.0252]` | `+Z` |
-| 9 | Rotor | `[0, -0.16, +0.0252]` | `+Z` |
-| 10 | Rotor | `[0, +0.16, +0.0252]` | `+Z` |
-| 11 | Rotor | `[0, 0, +0.0252]` | `+Z` |
+| 0 | `platform` | `[-0.09, -0.15, +0.0252]` | `+Z` |
+| 1 | `platform` | `[+0.1402, 0, 0.0]` | `+X` |
+| 2 | `platform` | `[-0.1402, 0, 0.0]` | `-X` |
+| 3 | `platform` | `[0, +0.2402, 0.0]` | `+Y` |
+| 4 | `platform` | `[0, -0.2402, 0.0]` | `-Y` |
+| 5 | `stator` | `[+0.1202, 0, -0.035]` | `+X` |
+| 6 | `platform` | `[+0.09, -0.15, +0.0252]` | `+Z` |
+| 7 | `platform` | `[-0.09, +0.15, +0.0252]` | `+Z` |
+| 8 | `platform` | `[+0.09, +0.15, +0.0252]` | `+Z` |
+| 9 | `platform` | `[0, -0.19, +0.0252]` | `+Z` |
+| 10 | `platform` | `[0, +0.19, +0.0252]` | `+Z` |
+| 11 | `platform` | `[0, 0, +0.0252]` | `+Z` |
 
 Маркер `5` — опорный маркер статора. Он не входит в 11 маркеров ротора,
 не должен попадать в object points общего PnP и не попадает в ground truth.
@@ -361,18 +521,18 @@ plane_size = 0.042 м     (с белой рамкой)
 
 | Индекс `k` | ID | Тело | Заполненная матрица |
 |---|---|---|---|
-| 1 | 0 | Rotor | `m.T_RM{1}` |
-| 2 | 1 | Rotor | `m.T_RM{2}` |
-| 3 | 2 | Rotor | `m.T_RM{3}` |
-| 4 | 3 | Rotor | `m.T_RM{4}` |
-| 5 | 4 | Rotor | `m.T_RM{5}` |
-| 6 | 5 | Stator | `m.T_SM{6}` |
-| 7 | 6 | Rotor | `m.T_RM{7}` |
-| 8 | 7 | Rotor | `m.T_RM{8}` |
-| 9 | 8 | Rotor | `m.T_RM{9}` |
-| 10 | 9 | Rotor | `m.T_RM{10}` |
-| 11 | 10 | Rotor | `m.T_RM{11}` |
-| 12 | 11 | Rotor | `m.T_RM{12}` |
+| 1 | 0 | `platform` | `m.T_RM{1}` |
+| 2 | 1 | `platform` | `m.T_RM{2}` |
+| 3 | 2 | `platform` | `m.T_RM{3}` |
+| 4 | 3 | `platform` | `m.T_RM{4}` |
+| 5 | 4 | `platform` | `m.T_RM{5}` |
+| 6 | 5 | `stator` | `m.T_SM{6}` |
+| 7 | 6 | `platform` | `m.T_RM{7}` |
+| 8 | 7 | `platform` | `m.T_RM{8}` |
+| 9 | 8 | `platform` | `m.T_RM{9}` |
+| 10 | 9 | `platform` | `m.T_RM{10}` |
+| 11 | 10 | `platform` | `m.T_RM{11}` |
+| 12 | 11 | `platform` | `m.T_RM{12}` |
 
 Соответственно `m.T_RM{6}`, `m.T_SM{1:5}` и `m.T_SM{7:12}` пустые; в
 `scene.json` они кодируются как `[]`. `m.body{k}` использует тот же индекс
@@ -477,7 +637,7 @@ CAMERAS_FULL    = {'cam1'};
 ```
 
 `cam2`/`cam3` существуют в сцене и в ground truth, но в прогон копируется
-только ground truth `cam1` (см. подводные камни).
+только ground truth `cam1`.
 
 ## Экспорт
 
@@ -490,15 +650,19 @@ CAMERAS_FULL    = {'cam1'};
 
 ```text
 schema      = "opu-model/1"
-name        = "opu_v1"
+name        = "opu_improved"
+model       = "improved"
 units       = "m"
 dictionary  = "DICT_4X4_50"
-bodies[]    = name, shape, radius/length или dimensions, color
+source      = "reference_model/improved_model.blend"
 markers[]   = id, body, size, plane_size, T_RM, T_SM,
               texture, corners_local, plane_corners_local
 cameras[]   = name, resolution, K, dist, T_WC
 render      = engine, fps, resolution_percentage, file_format
 ```
+
+Геометрии тел в `scene.json` нет: она берётся из `improved_model.blend`.
+Поле `body` маркера — реальное имя объекта Blender (`platform` или `stator`).
 
 `scene.json` — сгенерированный и при этом tracked файл. Не редактировать его
 вручную как основной способ работы; менять `params_*.m`/`scene_definition.m`
@@ -507,38 +671,44 @@ render      = engine, fps, resolution_percentage, file_format
 
 ### `export_animation.m`
 
-Запускает `sim('opu_export')` и пишет:
+Запускает `sim('opu_export')`, читает `out.angle_true`, `out.theta_true` и
+позы центров тел `out.<body>_p`/`out.<body>_R` из Transform Sensor и пишет
+их в мировой СК:
 
 | Файл | Содержимое |
 |---|---|
-| `ground_truth/animation.csv` | `frame,t,body,m00…m33`; 4 тела × 301 кадр, порядок body-major |
-| `ground_truth/animation_data.mat` | `data.time`, `data.bodies`, `data.T` (`4×4×301×4`) |
+| `ground_truth/animation.csv` | `frame,t,body,m00…m33`; 10 тел × 301 кадр, порядок body-major |
+| `ground_truth/animation_data.mat` | `data.time`, `data.bodies`, `data.T` (`4×4×301×10`) |
 | `ground_truth/rotor_angles_true.csv` | `frame,t,phi_rad,theta_rad,phi_deg,theta_deg` |
 
 Порядок тел в `data.bodies` и в CSV:
-`{'Stator','RightCol','LeftCol','Rotor'}`. В CSV строки идут body-major:
-сначала все 301 кадр `Stator`, затем `RightCol` и т.д.
 
-Матрицы тел пересчитываются в систему статора через `T_WS0_inv`, поэтому
-`T_WS = I`. Истинные углы берутся из датчиков сочленений `out.angle_true` и
-`out.theta_true` и интерполируются на времена кадров `out.Rotor_p.Time`.
-Матричный расчёт углов — только резервный (`export_rotor_angles.m`).
+```text
+table, stator, rotor_azimuth, foundation, left_col, right_col,
+rotor_elevation, left_col_upper, right_col_upper, platform
+```
+
+Позы тел берутся из `Transform Sensor` блоков Simscape, а истинные углы —
+из датчиков сочленений `out.angle_true` и `out.theta_true`.
+`improved_bodies_pose.m` используется только для контрольной сверки.
 
 ### `export_ground_truth.m`
 
 Читает `animation_data.mat`, `params_markers()` и `params_cameras()`.
-
-Для каждого кадра и каждого маркера **не-`Stator`** (то есть для 11 маркеров
-ротора):
+Для каждого кадра берёт позу `platform` из `data.T` и для каждого маркера с
+`body == "platform"`:
 
 ```text
-X_W = T_WR · T_RM · X_M
+X_W = T_W_platform · T_RM · X_M
 X_C = T_WC^(-1) · X_W
 
 depth = -X_C(3,:)
 u = fx · X_C(1,:) / depth + cx
 v = -fy · X_C(2,:) / depth + cy
 ```
+
+Маркер `5` (`body == "stator"`) пропускается: в ground truth участвуют только
+11 маркеров ротора.
 
 Выходные файлы для каждой камеры:
 
@@ -560,24 +730,15 @@ Blender-системе камеры (`Z_C < 0` перед камерой); `worl
 Все маркеры помечаются `visible = 1`; перекрытия не моделируются. Это не
 значит, что маркер реально виден в кадре.
 
-Важное ограничение: код пропускает только `body == 'Stator'`, а все остальные
-маркеры преобразует через `T_WR`. Если добавить маркер на `RightCol`/`LeftCol`,
-он будет ошибочно обработан как роторный. Для нового тела нужно менять
-`export_ground_truth.m`.
+### `export_all.m`
 
-### `export_rotor_angles.m`
+Вызывает только:
 
-Резервный матричный расчёт:
-
-```matlab
-R = Rs' * Rr;
-phi = atan2(-R(1,2), R(2,2));
-theta = atan2(R(3,1), R(3,3));
+```text
+export_scene
+export_animation
+export_ground_truth
 ```
-
-Не вызывается из `export_all`. Если вызвать вручную, он перезапишет
-`rotor_angles_true.csv`, посчитанный по датчикам. Основной пайплайн использует
-датчики, а не эту функцию.
 
 ## Blender
 
@@ -586,45 +747,46 @@ theta = atan2(R(3,1), R(3,3));
 Аргументы после `--`:
 
 ```text
---scene   путь к scene.json
---blend   путь к opu_scene.blend
+--scene    путь к scene.json
+--blend    путь к выходному .blend
 --lighting путь к lighting.json
+--template путь к improved_model.blend (обязателен)
 ```
 
 Что делает:
 
-- очищает сцену через `read_factory_settings(use_empty=True)`;
-- создаёт пустой объект тела и дочерний mesh;
-- применяет масштаб к brick-мешам;
-- создаёт материалы `Principled BSDF`;
+- открывает `improved_model.blend`;
+- удаляет старые объекты `Marker_*`;
 - создаёт плоскости маркеров `plane_size` и накладывает текстуры
   (`Closest`, `EXTEND`); пути текстур считаются относительно каталога
   `scene.json` (`scene_dir`);
-- создаёт камеры с `T_WC` и вычисленным `lens`;
+- добавляет маркер дочерним объектом к `marker["body"]`
+  (`platform` или `stator`);
+- создаёт или обновляет камеры с `T_WC` и вычисленным `lens`;
 - создаёт area-светильники из `lighting.json` и настраивает world;
-- сохраняет `blends/opu_scene.blend`.
+- сохраняет рабочую сцену (`blends/opu_improved_scene.blend`).
 
-Тела анимируются через пустые объекты, а не через mesh. Маркеры — дочерние
-объекты тел.
+Геометрию старых тел скрипт не создаёт: она уже есть в шаблоне.
 
 `build_scene.py` задаёт `BLENDER_EEVEE`, PNG RGB, `fps = 30`, Standard view
 transform и `taa_render_samples = 32`. Он **не** выставляет `resolution_x/y` —
 это делает `render_baked.py` по свойствам камеры.
 
-Текущий `lighting.json`: три area-светильника по `200 Вт`, размер `2.5 м`;
-world — цвет `[0.15, 0.15, 0.15]`, strength `1.0`. Светильники направлены в
+Текущий `lighting.json`: три area-светильника по `60 Вт`, размер `2.5 м`;
+world — цвет `[0.10, 0.10, 0.10]`, strength `0.35`. Светильники направлены в
 начало координат; при изменении `lighting.json` сцену нужно пересобрать.
 
 ### `make_animation.py`
 
-- читает `animation.csv`;
-- для каждого тела ставит `location` и `rotation_quaternion` на кадрах;
+- читает `rotor_angles_true.csv`;
+- для каждого кадра ставит `rotor_azimuth.rotation_euler[2] = phi` и
+  `rotor_elevation.rotation_euler[1] = -theta`;
 - включает линейную интерполяцию;
 - сохраняет `blends/opu_scene_animated.blend`;
 - выставляет `scene.frame_start/end`, `fps = 30` и камеру `cam1` по умолчанию.
 
-Ключи ставятся для `location` и `rotation_quaternion`; масштаб не
-анимируется.
+Дочерние объекты и маркеры наследуют движение через иерархию; отдельно
+анимировать их не нужно.
 
 ### `render_baked.py`
 
@@ -639,16 +801,24 @@ world — цвет `[0.15, 0.15, 0.15]`, strength `1.0`. Светильники 
 - `resolution_percentage = percent`;
 - сохраняет `out/<cam>/frame_%04d.png`.
 
-Именно этот скрипт используют `run_render`. При ручном рендере из открытого
+Именно этот скрипт использует `run_render`. При ручном рендере из открытого
 `.blend` разрешение может остаться дефолтным — использовать
 `render_baked.py`, а не `Render Image` в GUI.
 
-### `render_scene.py`
+### `export_meshes.py`
 
-Legacy/debug-скрипт: открывает `opu_scene.blend`, применяет матрицы из
-`animation.csv` напрямую и рендерит выбранные кадры. Всегда работает на
-`100 %`, не использует `percent` и не является частью `run_render`. Полезен
-для отладочного рендера отдельных кадров.
+Экспортирует локальные меши объектов `improved_model.blend` в ASCII STL для
+`File Solid`:
+
+```powershell
+& "D:\Programs\blender\blender.exe" --background --python `
+  sim2blender/blender/export_meshes.py -- `
+  --blend reference_model/improved_model.blend `
+  --out sim2blender/meshes
+```
+
+Экспорт выполняется в локальных координатах объектов, поэтому начало STL
+совпадает с Blender-origin и с кадром `File Solid` в Simscape.
 
 ## Прогон и форматы
 
@@ -663,6 +833,8 @@ Legacy/debug-скрипт: открывает `opu_scene.blend`, применя�
         params_cameras.m
         scene_definition.m
         lighting.json
+        improved_model.blend
+        improved_model.md
     ground_truth/
         animation.csv
         animation_data.mat
@@ -673,7 +845,7 @@ Legacy/debug-скрипт: открывает `opu_scene.blend`, применя�
             camera_corners.csv
             world_corners.csv
     frames/
-        cam1/frame_0000.png … frame_0300.png
+        cam1/frame_0000.png … frame_0059.png (preview)
     videos/
         cam1.mp4
     blender/
@@ -684,10 +856,10 @@ Legacy/debug-скрипт: открывает `opu_scene.blend`, применя�
 ```
 
 `run_render` создаёт папку с timestamp-именем прямо в `../output/runs/`.
-Исторические экспериментальные серии разложены по подпапкам (`эталон/`,
-`прогоны_по_.../`) вручную; `run.json.run_id` при этом остаётся исходным
-timestamp. Для `../algo-photogrammetry` `RUN_ID` — это имя папки прогона, а не
-обязательно `run.json.run_id`.
+Исторические экспериментальные серии разложены по подпапкам вручную;
+`run.json.run_id` при этом остаётся исходным timestamp. Для
+`../algo-photogrammetry` `RUN_ID` — это имя папки прогона, а не обязательно
+`run.json.run_id`.
 
 `config/params_markers.m` и `config/params_cameras.m` — снимки исходных
 параметров, а не фактический конфиг рендера. В частности,
@@ -695,33 +867,30 @@ timestamp. Для `../algo-photogrammetry` `RUN_ID` — это имя папки
 `config/scene.json` уже отмасштабирован под `percent`. Для детекции и PnP
 использовать `config/scene.json`.
 
-`config/` не содержит `export_*.m` и Blender-скриптов; для долговременной
-воспроизводимости нужен ещё commit/версия репозитория. `run.json` — краткая
-сводка, а не полный конфиг: словарь, размер маркера и `T_WC` искать в
-`config/scene.json`.
-
 `run.json`:
 
 ```json
 {
-  "run_id": "20261124_145919_full",
-  "created_at": "20261124T145919",
+  "run_id": "20261206_121637_preview",
+  "created_at": "20261206T111911",
   "status": "completed",
-  "mode": "full",
-  "percent": 75,
-  "model": "opu_export",
+  "mode": "preview",
+  "percent": 50,
+  "model": "improved_model",
   "cameras": ["cam1"],
-  "frames": 301,
+  "frames": 60,
   "fps": 30,
-  "resolution": [1836, 1536],
+  "resolution": [1224, 1024],
   "marker_count": 12,
+  "body_count": 10,
   "lighting": "lighting.json"
 }
 ```
 
 `marker_count` — общее число маркеров сцены (12), а не число роторных (11).
-`frames` — число отрендеренных кадров; в preview это 60, хотя ground truth
-по-прежнему содержит 301 кадр.
+`body_count` — число тел в `animation_data.mat` (10). `frames` — число
+отрендеренных кадров; в preview это 60, хотя ground truth по-прежнему
+содержит 301 кадр.
 
 Во всех файлах модели кадры нумеруются с 0: `frame = 0` соответствует `t = 0`,
 `frame = 300` — `t = 10 с`. В `../algo-photogrammetry` `frame_index` в
@@ -742,25 +911,7 @@ render.resolution_percentage = percent
 ## Эксперименты
 
 Готовые прогоны лежат в `../output/runs/`; исторические серии разложены по
-подпапкам:
-
-```text
-7-маркеров/
-7-маркеров-разнесенные(разрешение 100%)/
-7-маркеров-разнесенные(разрешение 75%)/
-7-маркеров-стандарт(разрешение 50%)/
-прогоны_по-кол-ву_верхних_маркеров/
-прогоны_по_алгоритмам_pnp/
-прогоны_по_библиотекам_маркеров/
-прогоны_по_освещению/
-прогоны_по_размеру_маркеров/
-прогоны_по_разрешению_видео/
-эталон/
-```
-
-Сводные материалы — `../report_assets/varying_markers_number`,
-`varying_markers_layout`, `varying_marker_size`, `varying_marker_dictionary`,
-`varying_resolution`, `varying_lighting`, `varying_pnp`; отчёт —
+подпапкам. Сводные материалы — `../report_assets/varying_*`; отчёт —
 `../theory-photogrammetry/REPORT.md`.
 
 Текущая конфигурация (`12 маркеров`, 7 верхних, `4x4`, `30 мм`, `75 %`,
@@ -775,39 +926,42 @@ render.resolution_percentage = percent
 «улучшений» соседнего кода.
 
 1. Не менять формулы `phi`/`theta` и соглашение `T_AB` без проверки по
-   `animation_data.mat` и тестовому прогону.
+   `animation_data.mat`, позе `platform` в Blender и тестовому прогону.
 2. Опорный маркер `5` — статорный. Не включать его в object points общего PnP
    и в ground truth ротора.
 3. Помнить, что `m.T_RM{k}`/`m.T_SM{k}` индексируются по позиции в `m.ids`,
    а не по ID.
-4. Геометрия тела задаётся в трёх местах: блоки Simscape, `scene_definition.m`
-   и смещения в `params_markers.m`. Менять синхронно.
-5. `FPS = 30` задан в `run_render.m`, `scene_definition.m`, `make_animation.py`
-   и в `SampleTime` блоков `TW_<Body>_p`/`TW_<Body>_R` (`1/30`). При смене FPS
-   обновить все места.
-6. `scene.json` и `.blend` — генерируемые артефакты. Не редактировать их
-   вручную как основной способ работы; менять `params_*.m`,
-   `scene_definition.m`, `lighting.json` и пересобирать.
+4. Геометрия и иерархия задаются в `reference_model/improved_model.blend`.
+   STL-меши в `sim2blender/meshes/` — её производные для `File Solid`.
+   Блоки `opu_export.slx`, смещения в `params_markers.m` и
+   `improved_bodies_pose.m` должны соответствовать этой геометрии.
+5. `FPS = 30` задан в `run_render.m`, `scene_definition.m`,
+   `make_animation.py` и в `SampleTime` блоков экспорта углов (`1/30` или
+   `0.01`). При смене FPS обновить все места.
+6. `scene.json` — генерируемый артефакт. `reference_model/improved_model.blend`
+   — источник геометрии. При изменении `.blend` перегенерировать STL-меши,
+   проверить блоки `File Solid` и сохранить модель.
 7. Не изменять `../output/runs/` вручную: это результаты экспериментов.
 8. Новые эксперименты — отдельный прогон, а не перезапись старого.
 9. При смене словаря/ID/размера маркеров перегенерировать текстуры и
    синхронно обновить `params_markers.m`.
-10. `export_ground_truth.m` считает все не-`Stator` маркеры роторными. При
-    добавлении маркеров на другие тела обновить код.
-11. Не менять имена ToWorkspace-переменных (`<Body>_p`, `<Body>_R`,
-    `angle_true`, `theta_true`) без обновления `export_animation.m`.
+10. `export_ground_truth.m` обрабатывает только маркеры с
+    `body == "platform"`. При добавлении маркеров на другие тела обновить код.
+11. Не менять имена ToWorkspace-переменных `angle_true`, `theta_true`,
+    `<body>_p` и `<body>_R` без обновления `export_animation.m`.
 12. Не запускать два `run_render` одновременно: `sim2blender/scene.json`,
     `blends/` и `ground_truth/` общие и перезаписываются.
 13. Пути в MATLAB — через `fullfile` и `mfilename('fullpath')`; жёсткий путь
-    только у Blender.
+    только у Blender. `File Solid` использует относительные пути
+    `sim2blender/meshes/*.stl`; `export_animation.m` временно переходит в
+    корень проекта перед `sim`, чтобы они разрешались.
 14. Blender-скрипты должны оставаться CLI-совместимыми: аргументы после `--`,
     без жёстких абсолютных путей внутри.
 15. В Blender использовать типы узлов, а не имена (`BSDF_PRINCIPLED`), и
     учитывать layered actions в Blender 5.x.
 16. Комментарии и отчёты — на русском; сохранять существующий стиль.
-17. `build_scene.py` выбирает `T_RM` только для `body == "Rotor"`, иначе
-    `T_SM`. Для маркеров на новых телах (например, `RightCol`) эту логику
-    нужно расширить.
+17. `build_scene.py` ищет родителя маркера по полю `body`. Если объекта с
+    таким именем нет в `.blend`, сборка падает с `KeyError` — это ожидаемо.
 18. Изменения `lighting.json` и текстур применяются только при пересборке
     сцены (`build_scene.py`/`run_render`), а не при повторном рендере старого
     `.blend`.
@@ -818,11 +972,13 @@ render.resolution_percentage = percent
 
 1. `run_render('preview')` завершается без ошибок.
 2. В новом прогоне есть `run.json`, `config/scene.json`,
-   `ground_truth/summary.txt`, `frames/cam1`, `videos/cam1.mp4`.
+   `config/improved_model.blend`, `ground_truth/summary.txt`,
+   `ground_truth/animation.csv`, `ground_truth/animation_data.mat`,
+   `frames/cam1`, `videos/cam1.mp4`.
 3. `ground_truth/summary.txt`:
 
    ```text
-   frames: 301, markers: 11, cameras: 3
+   frames: 301, bodies: 10, markers: 11, cameras: 3
    cam1: visible=1 for all markers
    cam2: visible=1 for all markers
    cam3: visible=1 for all markers
@@ -831,15 +987,23 @@ render.resolution_percentage = percent
 4. `rotor_angles_true.csv` содержит 301 строку данных (плюс заголовок);
    первая строка — `frame=0`, `phi=theta=0`; последняя — около `-16.27°` для
    текущего закона движения.
-5. `run.json.frames` совпадает с числом PNG в `frames/cam1`
-   (preview — 60, full — 301).
-6. Размер PNG совпадает с `run.json.resolution`
+5. `animation.csv` содержит 10 тел и 3010 строк данных; `data.T` в
+   `animation_data.mat` имеет размер `4×4×301×10`.
+6. `run.json.frames` совпадает с числом PNG в `frames/cam1`
+   (preview — 60, full — 301), `run.json.body_count = 10`.
+7. Размер PNG совпадает с `run.json.resolution`
    (preview — `1224×1024`, full — `1836×1536`).
-7. В логе Blender есть `SCENE_OK`, `BAKED`, `RENDER_BAKED_OK`.
-8. `config/scene.json` содержит `K`, масштабированную под `percent`, и
+8. В логе Blender есть `SCENE_OK`, `BAKED`, `RENDER_BAKED_OK`.
+9. `config/scene.json` содержит `K`, масштабированную под `percent`, и
    `render.resolution_percentage = percent`.
-9. `ground_truth/cam1/projections.csv` в прогоне соответствует разрешению
-   `run.json.resolution`.
+10. `ground_truth/cam1/projections.csv` в прогоне соответствует разрешению
+    `run.json.resolution`.
+11. Позы всех 10 тел из `animation_data.mat` совпадают с
+    `matrix_world` в Blender и с `improved_bodies_pose.m` на нескольких
+    кадрах, кроме ориентации `rotor_elevation`: Simscape body frame
+    отличается от Blender на `Rx(90°)`. Позиция `rotor_elevation` и позы
+    `platform`/`left_col_upper`/`right_col_upper` совпадают. Проверенный
+    пример: кадры 0 и 30, расхождение меньше `1e-6` (для остальных тел).
 
 `run.json.status = "completed"` сам по себе не гарантирует успех: `run_render`
 не проверяет код возврата `system(cmd)`, а `encode_video` требует лишь
@@ -864,9 +1028,9 @@ fix(render): scale camera matrix for render percent
 1. Прочитать `../AGENTS.md` и этот файл; правка должна быть минимальной для
    текущей задачи.
 2. Проверить актуальные `params_markers.m`, `params_cameras.m`,
-   `run_render.m`, `scene_definition.m`.
-3. Понять слой: Simscape-модель, экспорт, сцена Blender, ground truth,
-   рендер, упаковка прогона.
+   `run_render.m`, `scene_definition.m`, `improved_bodies_pose.m`.
+3. Понять слой: Simscape-углы, экспорт, сцена Blender, ground truth, рендер,
+   упаковка прогона.
 4. Не менять `T_AB`, формулы `phi`/`theta`, порядок углов маркеров и
    соглашение камер без проверки на тестовом прогоне.
 5. После изменения выполнить `run_render('preview')` и проверить пункты из

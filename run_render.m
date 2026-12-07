@@ -1,14 +1,19 @@
-function run_render(mode)
+function run_render(mode, modelVariant)
 %   Последовательно запускает экспорт, Blender и сборку видео.
 %
-%   run_render            % preview: 60 кадров, cam1, 50%
-%   run_render('preview') % аналогично строке выше
-%   run_render('full')    % все кадры, cam1, 100%
+%   run_render                       % improved: 60 кадров, cam1, 50%
+%   run_render('preview')            % improved: 60 кадров, cam1, 50%
+%   run_render('full')               % improved: все кадры, cam1, 75%
+%   run_render('preview','standard') % старая модель Simscape
 
 if nargin < 1 || isempty(mode)
     mode = 'preview';
 end
+if nargin < 2 || isempty(modelVariant)
+    modelVariant = 'improved';
+end
 mode = lower(char(mode));
+modelVariant = lower(char(modelVariant));
 
 BLENDER       = 'D:\Programs\blender\blender.exe';
 PROJECT_ROOT  = fileparts(mfilename('fullpath'));
@@ -18,6 +23,12 @@ GT_DIR        = fullfile(SIM_DIR, 'ground_truth');
 BLEND_DIR     = fullfile(SIM_DIR, 'blends');
 OUTPUT_ROOT   = fullfile(WORKSPACE, 'output', 'runs');
 LIGHTING_FILE = fullfile(SIM_DIR, 'lighting.json');
+REFERENCE_DIR = fullfile(PROJECT_ROOT, 'reference_model');
+IMPROVED_TEMPLATE = fullfile(REFERENCE_DIR, 'improved_model.blend');
+
+if ~ismember(modelVariant, {'improved', 'standard'})
+    error('Неизвестный вариант модели: %s. Используйте improved или standard.', modelVariant);
+end
 
 if ~isfolder(GT_DIR),    mkdir(GT_DIR);    end
 if ~isfolder(BLEND_DIR), mkdir(BLEND_DIR); end
@@ -61,28 +72,43 @@ if ~isfolder(frameRoot),   mkdir(frameRoot);   end
 if ~isfolder(videoDir),    mkdir(videoDir);    end
 if ~isfolder(blendRunDir), mkdir(blendRunDir); end
 
-fprintf('=== run_render: %s ===\n', run_id);
+fprintf('=== Начало моделирования (запуск run_render.m): %s ===\n', run_id);
 
 % 1. Экспорт сцены, анимации и ground truth
-export_all();
+export_all(modelVariant);
 
 % 2. Сцена Blender
 sceneFile = fullfile(SIM_DIR, 'scene.json');
-blendFile = fullfile(BLEND_DIR, 'opu_scene.blend');
 buildScript = fullfile(SIM_DIR, 'blender', 'build_scene.py');
 
-cmd = sprintf(['"%s" --background --python "%s" -- ' ...
-    '--scene "%s" --blend "%s" --lighting "%s"'], ...
-    BLENDER, buildScript, sceneFile, blendFile, LIGHTING_FILE);
+if strcmp(modelVariant, 'improved')
+    blendFile = fullfile(BLEND_DIR, 'opu_improved_scene.blend');
+    cmd = sprintf(['"%s" --background --python "%s" -- ' ...
+        '--scene "%s" --blend "%s" --lighting "%s" --template "%s"'], ...
+        BLENDER, buildScript, sceneFile, blendFile, LIGHTING_FILE, ...
+        IMPROVED_TEMPLATE);
+else
+    blendFile = fullfile(BLEND_DIR, 'opu_scene.blend');
+    cmd = sprintf(['"%s" --background --python "%s" -- ' ...
+        '--scene "%s" --blend "%s" --lighting "%s"'], ...
+        BLENDER, buildScript, sceneFile, blendFile, LIGHTING_FILE);
+end
 system(cmd);
 
 % 3. Создание анимации
-animFile = fullfile(GT_DIR, 'animation.csv');
 animBlend = fullfile(BLEND_DIR, 'opu_scene_animated.blend');
 makeScript = fullfile(SIM_DIR, 'blender', 'make_animation.py');
 
-cmd = sprintf('"%s" --background --python "%s" -- --blend "%s" --anim "%s" --out "%s"', ...
-    BLENDER, makeScript, blendFile, animFile, animBlend);
+if strcmp(modelVariant, 'improved')
+    animFile = fullfile(GT_DIR, 'rotor_angles_true.csv');
+    cmd = sprintf(['"%s" --background --python "%s" -- ' ...
+        '--blend "%s" --angles "%s" --out "%s"'], ...
+        BLENDER, makeScript, blendFile, animFile, animBlend);
+else
+    animFile = fullfile(GT_DIR, 'animation.csv');
+    cmd = sprintf('"%s" --background --python "%s" -- --blend "%s" --anim "%s" --out "%s"', ...
+        BLENDER, makeScript, blendFile, animFile, animBlend);
+end
 system(cmd);
 
 copyfile(blendFile, fullfile(blendRunDir, 'opu_scene.blend'));
@@ -151,6 +177,14 @@ copyfile(fullfile(SIM_DIR, 'params_cameras.m'), configDir);
 copyfile(fullfile(SIM_DIR, 'scene_definition.m'), configDir);
 copyfile(LIGHTING_FILE, configDir);
 
+if strcmp(modelVariant, 'improved')
+    copyfile(IMPROVED_TEMPLATE, configDir);
+    improvedDoc = fullfile(REFERENCE_DIR, 'improved_model.md');
+    if isfile(improvedDoc)
+        copyfile(improvedDoc, configDir);
+    end
+end
+
 % 5. Рендер PNG
 renderScript = fullfile(SIM_DIR, 'blender', 'render_baked.py');
 
@@ -176,7 +210,12 @@ runInfo.created_at = datestr(now, 30);
 runInfo.status = 'completed';
 runInfo.mode = mode;
 runInfo.percent = percent;
-runInfo.model = 'opu_export';
+if strcmp(modelVariant, 'improved')
+    runInfo.model = 'improved_model';
+else
+    runInfo.model = 'opu_export';
+end
+runInfo.variant = modelVariant;
 runInfo.cameras = cameras;
 runInfo.frames = lastFrame + 1;
 runInfo.fps = sceneCfg.render.fps;

@@ -18,12 +18,10 @@ fprintf(fid, '%s', json);
 fclose(fid);
 
 fprintf('Записано: %s\n', outFile);
-fprintf('  тел: %d\n', numel(scene.bodies));
 fprintf('  маркеров: %d\n', numel(scene.markers));
 fprintf('  камер: %d\n', numel(scene.cameras));
 for i = 1:numel(scene.cameras)
     fprintf('    %s: pos=[%.3f %.3f %.3f]\n', scene.cameras(i).name, ...
-        scene.cameras(i).T_WC(1,4), scene.cameras(i).T_WC(2,4), ...
-        scene.cameras(i).T_WC(3,4));
+        scene.cameras(i).T_WC(1,4), scene.cameras(i).T_WC(2,4), scene.cameras(i).T_WC(3,4));
 end
 end

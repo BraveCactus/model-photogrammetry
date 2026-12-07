@@ -1,30 +1,11 @@
 function scene = scene_definition()
-%   Описание упрощённой сцены реального ОПУ для Blender.
+%   Описание улучшенной сцены ОПУ для Blender.
 %
-%   Тела соответствуют четырём телам Simscape-модели:
-%     Stator   - нижний цилиндрический стол;
-%     RightCol - боковая стойка +Y;
-%     LeftCol  - боковая стойка -Y;
-%     Rotor    - верхняя поворотная площадка.
+%   Геометрия берётся из reference_model/improved_model.blend.
+%   scene.json содержит только маркеры и камеры.
 
 m = params_markers();
 c = params_cameras();
-
-bodies = struct('name', {}, 'shape', {}, 'radius', {}, ...
-    'length', {}, 'dimensions', {}, 'color', {});
-
-bodies(1) = struct('name', 'Stator', 'shape', 'cylinder', ...
-    'radius', 0.16, 'length', 0.10, 'dimensions', [], ...
-    'color', [0.14 0.15 0.17]);
-bodies(2) = struct('name', 'RightCol', 'shape', 'brick', ...
-    'radius', [], 'length', [], 'dimensions', [0.16 0.03 0.30], ...
-    'color', [0.32 0.35 0.39]);
-bodies(3) = struct('name', 'LeftCol', 'shape', 'brick', ...
-    'radius', [], 'length', [], 'dimensions', [0.16 0.03 0.30], ...
-    'color', [0.32 0.35 0.39]);
-bodies(4) = struct('name', 'Rotor', 'shape', 'brick', ...
-    'radius', [], 'length', [], 'dimensions', [0.34 0.40 0.05], ...
-    'color', [0.22 0.23 0.25]);
 
 markers = struct('id', {}, 'body', {}, 'size', {}, 'plane_size', {}, ...
     'T_RM', {}, 'T_SM', {}, 'texture', {}, 'corners_local', {}, ...
@@ -54,10 +35,11 @@ end
 
 scene = struct();
 scene.schema = 'opu-model/1';
-scene.name = 'opu_v1';
+scene.name = 'opu_improved';
+scene.model = 'improved';
 scene.units = 'm';
 scene.dictionary = m.dictionary;
-scene.bodies = bodies;
+scene.source = 'reference_model/improved_model.blend';
 scene.markers = markers;
 scene.cameras = cameras;
 scene.render = struct( ...

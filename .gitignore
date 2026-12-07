@@ -168,3 +168,5 @@ sim2blender/ground_truth/
 
 # Special files
 *.docx
+*.blend1
+*.mp4

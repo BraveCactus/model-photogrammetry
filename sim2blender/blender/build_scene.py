@@ -10,8 +10,9 @@ def parse_args():
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     args = {
         "scene": "scene.json",
-        "blend": "blends/opu_scene.blend",
+        "blend": "blends/opu_improved_scene.blend",
         "lighting": "lighting.json",
+        "template": "",
     }
     i = 0
     while i < len(argv):
@@ -24,29 +25,12 @@ def parse_args():
         elif argv[i] == "--lighting":
             args["lighting"] = argv[i + 1]
             i += 2
+        elif argv[i] == "--template":
+            args["template"] = argv[i + 1]
+            i += 2
         else:
             i += 1
     return args
-
-
-def clear_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-
-
-def make_empty(name):
-    obj = bpy.data.objects.new(name, None)
-    obj.empty_display_size = 0.2
-    bpy.context.scene.collection.objects.link(obj)
-    return obj
-
-
-def make_material(name, color):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.65
-    return mat
 
 
 def make_texture_material(name, image_path):
@@ -67,52 +51,17 @@ def make_texture_material(name, image_path):
     return mat
 
 
-def add_body_mesh(body):
-    name = body["name"]
-    empty = make_empty(name)
-
-    if body["shape"] == "cylinder":
-        bpy.ops.mesh.primitive_cylinder_add(
-            vertices=64,
-            radius=body["radius"],
-            depth=body["length"],
-            location=(0, 0, 0),
-        )
-        mesh = bpy.context.object
-    elif body["shape"] == "brick":
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0))
-        mesh = bpy.context.object
-        mesh.scale = body["dimensions"]
-        bpy.context.view_layer.objects.active = mesh
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    else:
-        raise ValueError(f"Unknown shape: {body['shape']}")
-
-    mesh.name = f"{name}_mesh"
-    mesh.parent = empty
-    mesh.matrix_parent_inverse = empty.matrix_world.inverted()
-    mesh.matrix_world = Matrix.Identity(4)
-
-    mat = make_material(f"{name}_mat", body["color"])
-    mesh.data.materials.append(mat)
-    return empty
-
-
-def add_marker(marker, parent_empty, scene_dir):
+def add_marker(marker, parent, scene_dir):
     size = marker["plane_size"]
     bpy.ops.mesh.primitive_plane_add(size=size, location=(0, 0, 0))
     obj = bpy.context.object
     obj.name = f"Marker_{marker['id']:02d}"
 
-    transform = (
-        marker["T_RM"]
-        if marker["body"] == "Rotor"
-        else marker["T_SM"]
-    )
+    transform = marker["T_RM"] if marker["body"] == "platform" else marker["T_SM"]
 
-    obj.parent = parent_empty
-    obj.matrix_parent_inverse = parent_empty.matrix_world.inverted()
-    obj.matrix_world = Matrix(transform)
+    obj.parent = parent
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.matrix_world = parent.matrix_world @ Matrix(transform)
 
     texture = os.path.join(scene_dir, marker["texture"])
     if not os.path.isfile(texture):
@@ -122,12 +71,9 @@ def add_marker(marker, parent_empty, scene_dir):
     return obj
 
 
-def add_camera(cam):
-    data = bpy.data.cameras.new(cam["name"])
-    data.display_size = 0.25  # размер пиктограммы камеры в 4 раза меньше стандартного
-    obj = bpy.data.objects.new(cam["name"], data)
-    bpy.context.scene.collection.objects.link(obj)
-
+def apply_camera(obj, cam):
+    data = obj.data
+    data.display_size = 0.25
     obj.matrix_world = Matrix(cam["T_WC"])
     width = cam["resolution"][0]
     fx = cam["K"][0][0]
@@ -142,11 +88,21 @@ def add_camera(cam):
     return obj
 
 
+def add_camera(cam):
+    data = bpy.data.cameras.new(cam["name"])
+    obj = bpy.data.objects.new(cam["name"], data)
+    bpy.context.scene.collection.objects.link(obj)
+    return apply_camera(obj, cam)
+
+
 def add_lights(spec):
     for item in spec["lights"]:
-        bpy.ops.object.light_add(type="AREA", location=item["location"])
-        light = bpy.context.object
-        light.name = item["name"]
+        light = bpy.data.objects.get(item["name"])
+        if light is None:
+            bpy.ops.object.light_add(type="AREA", location=item["location"])
+            light = bpy.context.object
+            light.name = item["name"]
+        light.location = item["location"]
         light.data.energy = item["energy"]
         light.data.size = item["size"]
         direction = Vector((0.0, 0.0, 0.0)) - light.location
@@ -178,36 +134,41 @@ def main():
     scene_path = os.path.abspath(args["scene"])
     blend_path = os.path.abspath(args["blend"])
     lighting_path = os.path.abspath(args["lighting"])
-    scene_dir = os.path.dirname(scene_path)
+    template = os.path.abspath(args["template"])
+    if not template:
+        raise ValueError("--template is required")
 
     with open(scene_path, "r", encoding="utf-8") as f:
         spec = json.load(f)
     with open(lighting_path, "r", encoding="utf-8") as f:
         lighting = json.load(f)
 
-    clear_scene()
+    bpy.ops.wm.open_mainfile(filepath=template)
     scene = bpy.context.scene
     setup_render(scene)
 
-    body_empties = {}
-    for body in spec["bodies"]:
-        body_empties[body["name"]] = add_body_mesh(body)
+    for o in list(bpy.data.objects):
+        if o.name.startswith("Marker_"):
+            bpy.data.objects.remove(o, do_unlink=True)
 
     for marker in spec["markers"]:
-        parent = body_empties[marker["body"]]
-        add_marker(marker, parent, scene_dir)
+        parent = bpy.data.objects.get(marker["body"])
+        if parent is None:
+            raise KeyError(f"Marker {marker['id']}: object {marker['body']!r} not found")
+        add_marker(marker, parent, os.path.dirname(scene_path))
 
     for cam in spec["cameras"]:
-        add_camera(cam)
+        obj = bpy.data.objects.get(cam["name"])
+        if obj is None:
+            add_camera(cam)
+        else:
+            apply_camera(obj, cam)
 
     add_lights(lighting)
 
-    for name, empty in body_empties.items():
-        empty.matrix_world = Matrix.Identity(4)
-
     os.makedirs(os.path.dirname(blend_path), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
-    print(f"SCENE_OK bodies={len(spec['bodies'])} markers={len(spec['markers'])} cameras={len(spec['cameras'])}")
+    print(f"SCENE_OK markers={len(spec['markers'])} cameras={len(spec['cameras'])}")
     print(f"BLEND={blend_path}")
 
 

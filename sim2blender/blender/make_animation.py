@@ -2,15 +2,14 @@ import bpy
 import csv
 import os
 import sys
-from mathutils import Matrix
 
 
 def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     args = {
-        "blend": "blends/opu_scene.blend",
-        "anim": "ground_truth/animation.csv",
+        "blend": "blends/opu_improved_scene.blend",
+        "angles": "ground_truth/rotor_angles_true.csv",
         "out": "blends/opu_scene_animated.blend",
         "camera": "cam1",
     }
@@ -25,17 +24,9 @@ def parse_args():
     return args
 
 
-def load_animation(path):
-    frames = {}
+def load_angles(path):
     with open(path, "r", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            frame = int(row["frame"])
-            body = row["body"]
-            mat = Matrix(
-                [[float(row[f"m{i}{j}"]) for j in range(4)] for i in range(4)]
-            )
-            frames.setdefault(frame, {})[body] = mat
-    return frames
+        return list(csv.DictReader(f))
 
 
 def linearize(obj):
@@ -61,29 +52,38 @@ def linearize(obj):
 def main():
     args = parse_args()
     blend = os.path.abspath(args["blend"])
-    anim = os.path.abspath(args["anim"])
+    angles = os.path.abspath(args["angles"])
     out = os.path.abspath(args["out"])
 
     bpy.ops.wm.open_mainfile(filepath=blend)
     scene = bpy.context.scene
-    data = load_animation(anim)
-    frame_ids = sorted(data.keys())
-    bodies = sorted(data[frame_ids[0]].keys())
+    rows = load_angles(angles)
+    if not rows:
+        raise RuntimeError(f"No angle rows in {angles}")
 
-    for body in bodies:
-        obj = bpy.data.objects.get(body)
-        if obj is None:
-            raise KeyError(f"Object {body} not found")
-        obj.rotation_mode = "QUATERNION"
+    frame_ids = [int(r["frame"]) for r in rows]
+    az = bpy.data.objects.get("rotor_azimuth")
+    el = bpy.data.objects.get("rotor_elevation")
+    if az is None or el is None:
+        raise KeyError("rotor_azimuth/rotor_elevation not found in blend")
 
-        for frame in frame_ids:
-            mat = data[frame][body]
-            obj.location = mat.to_translation()
-            obj.rotation_quaternion = mat.to_quaternion()
-            obj.keyframe_insert(data_path="location", frame=frame)
-            obj.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+    for obj in (az, el):
+        obj.animation_data_clear()
+        obj.rotation_mode = "XYZ"
 
-        linearize(obj)
+    for row in rows:
+        frame = int(row["frame"])
+        phi = float(row["phi_rad"])
+        theta = float(row["theta_rad"])
+
+        az.rotation_euler[2] = phi
+        el.rotation_euler[1] = -theta
+
+        az.keyframe_insert(data_path="rotation_euler", index=2, frame=frame)
+        el.keyframe_insert(data_path="rotation_euler", index=1, frame=frame)
+
+    linearize(az)
+    linearize(el)
 
     scene.frame_start = frame_ids[0]
     scene.frame_end = frame_ids[-1]
@@ -95,15 +95,14 @@ def main():
         scene.camera = cam
 
     bpy.context.view_layer.update()
-    for body in bodies:
-        obj = bpy.data.objects[body]
+    for obj in (az, el):
         p = obj.matrix_world.translation
-        print(f"FRAME0 {body} [{p.x:.4f} {p.y:.4f} {p.z:.4f}]")
+        print(f"FRAME0 {obj.name} [{p.x:.4f} {p.y:.4f} {p.z:.4f}]")
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print(f"BAKED={out}")
-    print(f"FRAMES={frame_ids[0]}..{frame_ids[-1]} BODIES={len(bodies)}")
+    print(f"FRAMES={frame_ids[0]}..{frame_ids[-1]}")
 
 
 if __name__ == "__main__":
